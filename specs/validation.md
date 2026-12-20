@@ -1,0 +1,23 @@
+# Validation strategy
+
+The station is a poor oracle: it listens for 4 minutes every 6 hours and reports nothing. Test
+from the inside out and do not skip ahead to step 4.
+
+1. **Host unit tests.** Run `[env:native]` with Unity against the worked examples in
+   protocol.md: the character table, nibble packing, all three checksum variants, and the BCD
+   date edge cases (hours 10–19). No hardware involved.
+2. **POCSAG cross-check.** Encode the same payload with RadioLib `PagerClient` or the
+   `multimon-ng` encoder and diff the bitstreams.
+3. **RF loopback (the key step).** Tune the bench receiver (ESP32 + RFM69HW 868) to
+   466.206 MHz in continuous/direct mode and decode what the transmitter actually emits. This
+   validates carrier frequency, deviation and **bit polarity** independently of the La Crosse
+   layer.
+   - The receiver's raw data line (DIO2 in continuous mode) must be wired to a GPIO.
+   - At 30 cm the receiver front end gets overloaded. Keep the modules at least 1 m apart, or
+     use deliberately bad antennas on both ends.
+4. **Station bring-up.** Follow the cold-start sequence in protocol.md §Temporalité: batteries
+   in the outdoor sensor, then in the station, long-press Set, then force a refresh about 50 s
+   later.
+
+An RTL-SDR (~30 €) would turn step 3 into a direct measurement and expose the crystal offset.
+It is not available, and step 3 covers most of the same ground.
