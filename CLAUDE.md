@@ -33,6 +33,8 @@ pio device monitor            # serial monitor
 - Validate inside-out as described in `specs/validation.md`. Never debug against the station
   first.
 - CelebWeather is GPL-3.0. Any code derived from it must respect that licence.
+- `main` is protected (GitHub ruleset + `.claude/hooks/guard-git.sh`). Work on a
+  `<type>/<slug>` branch and merge through a PR. Never try to work around a block; ask the user.
 
 ## Working conventions
 
