@@ -30,8 +30,8 @@ pio device monitor            # serial monitor
 - Never increase radiated power (PA level, antenna, duty cycle, repeats) without asking first.
   The frequency is not licence-free. See `specs/regulatory.md`.
 - Protocol encoding lives only in `lib/starmeteo/`, as dependency-free C++17 tested on the host.
-- Validate inside-out as described in `specs/validation.md`. Never debug against the station
-  first.
+- Validate inside-out as described in `specs/validation.md`. The station only confirms what the
+  other steps have already checked. If it shows nothing after the agreed attempts, stop and measure.
 - CelebWeather is GPL-3.0. Any code derived from it must respect that licence.
 - `main` is protected (GitHub ruleset + `.claude/hooks/guard-git.sh`). Work on a
   `<type>/<slug>` branch and merge through a PR. Never try to work around a block; ask the user.
