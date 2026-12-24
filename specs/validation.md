@@ -12,7 +12,19 @@ from the inside out and do not skip ahead to step 4.
    466.206 MHz in continuous/direct mode and decode what the transmitter actually emits. This
    validates carrier frequency, deviation and **bit polarity** independently of the La Crosse
    layer.
-   - The receiver's raw data line (DIO2 in continuous mode) must be wired to a GPIO.
+   - The bench receiver has only DIO0 wired (GPIO3). **Option B is chosen** (no rewiring).
+     Both options are kept here for reference:
+     - **A. Direct RX.** Wire DIO1 (DCLK, drives the interrupt) and DIO2 (DATA). RadioLib
+       `RF69::directMode()` maps both, and `PagerClient::startReceive()` then decodes POCSAG
+       with RadioLib's own decoder, independent of ours. Costs two extra wires.
+     - **B. Packet-mode RX, no rewiring.** Sync word = POCSAG frame sync `0x7CD215D8`, fixed
+       length 0 (unlimited), FIFO polled over SPI. DIO0 can signal SyncAddress, or IRQFLAGS1
+       can be polled. The radio's own clock recovery gives a binary polarity test: a sync match
+       on `0x7CD215D8` means correct polarity, a match only on `~0x7CD215D8` means inverted.
+       RegFei reads the TX/RX frequency offset. The receiver dumps raw bytes over serial, and a
+       host-side Python decoder (BCH, parity, 7-bit alpha) checks them independently of the C++
+       encoder. RadioLib's `RF69::receive()` caps at 64 bytes, so the FIFO loop is our own
+       code.
    - At 30 cm the receiver front end gets overloaded. Keep the modules at least 1 m apart, or
      use deliberately bad antennas on both ends.
 4. **Station bring-up.** Follow the cold-start sequence in protocol.md §Temporalité: batteries

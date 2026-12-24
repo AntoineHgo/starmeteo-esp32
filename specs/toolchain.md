@@ -11,8 +11,9 @@ not ship it, and the stock board definitions reject `framework = arduino`. Use t
 
 ```ini
 [env:esp32c6]
-platform = https://github.com/pioarduino/platform-espressif32/releases/download/54.03.20/platform-espressif32.zip
-board = esp32-c6-devkitc-1          ; or -devkitm-1, match the actual board
+platform = https://github.com/pioarduino/platform-espressif32/releases/download/55.03.313/platform-espressif32.zip
+board = esp32-c6-devkitc-1
+lib_deps = jgromes/RadioLib@8.0.0
 framework = arduino
 monitor_speed = 115200
 build_flags =
@@ -24,7 +25,11 @@ platform = native
 test_framework = unity
 ```
 
-- Check for a newer pioarduino release tag before pinning.
+- Checked 2026-12-20: latest is `61.04.00` (Arduino core **4.0**, ESP-IDF 6.1, a new major
+  released 2026-11-19). The latest 3.x is `55.03.313` (core 3.3.13, ESP-IDF 5.5.6). Decided:
+  pin `55.03.313` and revisit 4.x once it has had a few patch releases.
+- RadioLib: pin `jgromes/RadioLib@8.0.0` (latest, 2026-11-07).
+- `pio` lives at `~/.platformio/penv/bin/pio` and is not on `PATH`.
 - Core 3.x breaks compatibility with 2.x. Snippets ported from 2.x code may need Espressif's
   2.x→3.0 migration guide.
 
@@ -36,3 +41,11 @@ test_framework = unity
   is the authoritative source of RFM69 **register values**, not code to port as-is.
 - Target radio config: packet mode, fixed length 0 (unlimited), sync word off, preamble 0, FSK
   with no shaping, deviation 4500 Hz, 1200 bps, TX power at minimum.
+- Upstream register values (`radio.cpp`): RegDataModul = packet | FSK | no shaping;
+  Bitrate `0x682B` (1200 bps); Fdev = 74 (4517 Hz); RxBw `0x55`, AfcBw `0x8B` (RX only);
+  PacketConfig1 = fixed, DC-free none, CRC off, CRC auto-clear off, no address filter;
+  PayloadLength = 0; preamble 0; SyncConfig = 0; FifoThresh = TxStartCondition NotEmpty |
+  48. The FIFO loop writes 64 bytes, enters TX, tops up 16 bytes whenever FifoLevel and
+  FifoFull are both clear, waits for FifoNotEmpty to drop, then goes to standby. Upstream
+  re-inits the radio at most every 5 min and waits at least 4 s between frames.
+- `PagerClient` is not used for TX. See protocol.md §RadioLib POCSAG layer.

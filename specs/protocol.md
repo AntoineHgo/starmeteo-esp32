@@ -42,8 +42,83 @@ Read it in full before writing or changing encoder code. The notes below summari
 - Follow protocol.md §Temporalité exactly. A missed window means 6 hours of stale display.
 - Send each frame several times, within the limits in [regulatory.md](regulatory.md).
 
-## RadioLib POCSAG layer (open)
+## Upstream implementation notes (CelebWeather @ 970b845, read 2026-12-20)
 
-`PagerClient::transmit()` has a binary overload but still applies its own BCD/ASCII encoding.
-Decide from the RadioLib source whether it can carry the 6-bit payload unchanged, or whether the
-bitstream must be built by hand and sent with `transmitDirect()`. Record the decision here.
+Facts from `src/encoder.cpp` and `src/pocsag.cpp` that the upstream doc does not state. The
+upstream code is known to drive real stations, so where code and doc disagree, the code is the
+better oracle.
+
+- **The 6-bit values become ordinary 7-bit ASCII characters.** The POCSAG layer is standard
+  alphanumeric: 7-bit characters LSB-first, 20 data bits per message codeword, BCH(31,21) and
+  even parity. There is no custom bit layer below the character table.
+- **Polarity:** upstream builds a normal POCSAG byte stream and inverts every byte (`~b`)
+  before it goes into the RFM69 FIFO. In SX1231 FSK packet mode a `1` is `f0 + Fdev`, so
+  after the inversion a POCSAG `1` is sent on the low tone. That matches the POCSAG convention
+  and RadioLib's `PagerClient` default (`invert = false`).
+- **Preamble:** 104 bytes of `0xAA` (832 bits), more than the 576 the standard requires. The
+  address codeword sits in frame 0 because `25176 & 7 == 0`.
+- **The last nibble is dropped.** Upstream sends `floor(nibbles * 4 / 6)` characters, so a
+  frame whose bit count is not a multiple of 6 loses its trailing nibble: `0xD` in `0xF`
+  (22 nibbles, 14 chars), `0xB` in `0x0` (130 nibbles, 86 chars) and `0xB` in `0xE`. The
+  stations accept this. Default: reproduce it byte for byte.
+- **`0x0` is two concatenated parts:** the 6-nibble header (4 characters) and then the 124-nibble
+  forecast body. The department is 8-bit binary in `0x0` and 7-bit binary in `0xF`.
+- **`0xF` checksum:** upstream sums from nibble 9, the doc says from nibble 12. Nibbles 9–11
+  are always 0, so the result is the same.
+- **`0xF` time rounding:** upstream adds one minute when seconds > 30, but rolls over only the
+  hour, not the date. At 23:59:31 the date is wrong. Do the rounding on `time_t` instead.
+- **Deviation:** the upstream doc says 4 kHz, but the code uses `round(4500 / 61.035) = 74`
+  → 4517 Hz. Use 4500 Hz.
+- **Rain level `0xE`:** the doc says 98 %, the code comment says 99 %. Encoding is the same.
+
+## Target station: WD-9520F
+
+- Department **31**, a single department in the `0xF` list, listen interval 12.
+- No advanced vigilance: `0xE` is sent only as the wake-up frame (N = 0). Storm alerts go
+  through the `0x0` alert bits (AVIS DE TEMPETE). The M windows (minutes divisible by 10)
+  are not used, so each cycle is only the H sequence: `0xE` → `0xF` → `0x0`.
+- It shows 4 days (today + 3).
+
+### Frame type for a 4-day station (open, verified at milestone 5)
+
+It is unknown whether a 4-day station accepts `0x0` (6 days) or needs `0x4`. Upstream
+observed `0x4` only for department 75, which suggests the network picked the frame by
+department, not by station model. If so, every station decodes `0x0` and a 4-day one simply
+shows the first 4 days. Plan: the encoder supports both (`0x4` is `0x0` with 4 icon groups
+and no rain block). Bring-up tries `0x0` first, which upstream has proven, and falls back to
+`0x4` only if the forecast never appears after a cold start. The cold-start sequence takes
+about 2 minutes, so each attempt is cheap.
+
+### Frame sizes and airtime (1200 bps, 832-bit preamble, 68 bytes per batch)
+
+| Frame | Chars | Batches | Bytes | Airtime |
+|---|---|---|---|---|
+| `0xF` | 14 | 1 | 172 | 1.15 s |
+| `0xE` (N = 0 or 1) | 4–6 | 1 | 172 | 1.15 s |
+| `0x0` | 86 | 3 (31 data words fill 2 batches exactly; upstream appends an idle batch) | 308 | 2.05 s |
+
+## RadioLib POCSAG layer (decided 2026-12-20)
+
+**Neither `PagerClient::transmit()` nor a bit-banged `transmitDirect()`.** Build the whole
+POCSAG byte stream (preamble, batches, BCH, polarity) in `lib/starmeteo/`, host-tested. Then
+stream it through the RFM69 FIFO in packet mode, so the radio's bit-rate generator clocks
+every bit.
+
+Reasons, from RadioLib 8.0.0 `src/protocols/Pager/Pager.cpp`:
+
+- The data path would actually work: in `RADIOLIB_PAGER_ASCII` mode the binary overload is plain 7-bit
+  LSB-first packing with no transformation, the same as upstream.
+- The modulation path does not suit this design. `PagerClient::write()` sends each bit by
+  rewriting the three FRF registers over SPI (`transmitDirect(frf)`) and busy-waiting on
+  `micros()`. On the single-core C6 with Wi-Fi running, any preemption stretches a bit, and
+  each FRF write re-settles the PLL. A 2 s `0x0` frame blocks the CPU the whole time.
+- Its preamble is 576 bits instead of upstream's 832, and the encoder would sit outside the
+  host-tested library.
+
+RadioLib still handles the radio driver itself: init, `setFrequency`, `setBitRate`,
+`setFrequencyDeviation`, `setDataShaping(NONE)`, `setEncoding(NRZ)`, `setPreambleLength(0)`,
+sync word off, and `setOutputPower(-18)`. For streaming: fixed length 0 (unlimited) is not
+reachable through `fixedPacketLengthMode()`, which caps at 64. Either refill the FIFO through
+DIO1 (`setFifoEmptyAction` + `fifoAdd`), or poll `IRQFLAGS2` over SPI as upstream does. Decide
+in milestone 3. `PagerClient`'s encoder is still useful as a second implementation for the
+step-2 cross-check.

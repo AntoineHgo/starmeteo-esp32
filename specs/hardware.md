@@ -12,7 +12,7 @@
 
 | Item | Notes |
 |---|---|
-| ESP32 + RFM69HW 868 MHz | Same SX1231, so it can receive at 466 MHz. Badly matched, but fine at bench range. |
+| ESP32-C6-DevKitC-1 + RFM69HW 868 MHz | Same SX1231, so it can receive at 466 MHz. Badly matched, but fine at bench range. Only DIO0 is wired, to GPIO3. DIO1 and DIO2 are not wired, and the wiring stays as is. SPI/RESET pins still to be recorded. |
 
 No SDR is available. An Arduino Uno is on hand but out of scope (no network stack, 2 KB SRAM,
 5 V logic). Ignore it unless the C6 fails.
@@ -32,7 +32,20 @@ below and in the README.
 
 ### Chosen pin mapping
 
-_Not decided yet._
+Board: **ESP32-C6-DevKitC-1**. GPIO 18–23 are on header J3, GPIO2 on J1. Check the silkscreen when wiring.
+
+| RFM69CW | C6 GPIO | Why |
+|---|---|---|
+| NSS | 18 | Arduino core default `SS` |
+| MOSI | 19 | default `MOSI` |
+| MISO | 20 | default `MISO` |
+| SCK | 21 | default `SCK` |
+| RESET | 22 | free, not strapping |
+| DIO0 | 23 | PacketSent (optional) |
+| DIO1 | 2 | FIFO level/not-empty, only if FIFO refill uses interrupts |
+
+The onboard BOOT button (GPIO9) can be read after boot and serve as "Force refresh" for the
+cold-start sequence. The onboard RGB LED (GPIO8) can serve as the status indicator.
 
 ## Power and RF
 
