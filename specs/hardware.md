@@ -12,7 +12,7 @@
 
 | Item | Notes |
 |---|---|
-| ESP32 + RFM69HW 868 MHz | Same SX1231, so it can receive at 466 MHz. Badly matched, but fine at bench range. DIO2 is wired to a GPIO (number to be recorded in milestone 4). |
+| ESP32-C6-DevKitC-1 + RFM69HW 868 MHz | Same SX1231, so it can receive at 466 MHz. Badly matched, but fine at bench range. Only DIO0 is wired, to GPIO3. DIO1 and DIO2 are not wired, and the wiring stays as is. SPI/RESET pins still to be recorded. |
 
 No SDR is available. An Arduino Uno is on hand but out of scope (no network stack, 2 KB SRAM,
 5 V logic). Ignore it unless the C6 fails.

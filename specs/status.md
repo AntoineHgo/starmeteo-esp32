@@ -29,9 +29,11 @@ Ask the user, who has the physical devices. Don't guess.
 | 2 | How many forecast days does it display (4/5/6)? | Today + 3 days (4 days). The `0x0` frame still carries 6, and the station is expected to ignore the extra days. |
 | 3 | Does it accept the `0x0` long frame, or only `0x4`? | Unknown. Verify at milestone 5: try `0x0` first, fall back to `0x4`. See protocol.md §Frame type for a 4-day station. |
 | 4 | Which department number should it show? | 31 |
-| 5 | Is DIO2 on the bench receiver wired to a GPIO? | Yes. Which receiver GPIO it goes to is still to be recorded (milestone 4). |
+| 5 | Is DIO2 on the bench receiver wired to a GPIO? | No (corrected 2026-12-24). Only DIO0 is wired, to GPIO3. Step 3 uses packet-mode RX instead, see Q12. |
 | 6 | Can `PagerClient::transmit()` carry the 6-bit payload unchanged, or is `transmitDirect()` with a hand-built bitstream needed? | Data path yes (ASCII mode is plain 7-bit packing), but its bit-banged modulation is unsuitable. Proposed: build the full POCSAG byte stream in `lib/starmeteo/` and stream it through the RFM69 FIFO. See protocol.md. Accepted 2026-12-20. |
 | 7 | Project licence: GPL-3.0 (allows porting CelebWeather code), or a clean-room rewrite under a permissive licence? | GPL-3.0 |
 | 8 | Exact C6 board (DevKitC-1, DevKitM-1, other)? Decides the pinout in hardware.md. | ESP32-C6-DevKitC-1 |
 | 9 | Reproduce upstream's dropped trailing nibble byte for byte (proposed), or pad to send it? | Reproduce byte for byte. |
 | 10 | Pin pioarduino `55.03.313` (core 3.3.x, proposed) or `61.04.00` (core 4.0)? | `55.03.313` |
+| 11 | Bench receiver: which ESP32 variant/board? On a classic ESP32, GPIO3 is UART0 RX and DIO0 would fight the USB-UART TX line. | ESP32-C6-DevKitC-1. GPIO3 is not a strapping, USB or flash pin on the C6, so it is fine. |
+| 12 | RF loopback: wire DIO1 + DIO2 for RadioLib direct RX, or keep the current wiring and use packet-mode RX keyed on the POCSAG sync word? | B: packet-mode RX, no rewiring (decided 2026-12-24). |
