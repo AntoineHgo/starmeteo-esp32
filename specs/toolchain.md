@@ -1,7 +1,14 @@
 # Toolchain
 
 - PlatformIO in VS Code, C++17, Unity for host tests.
-- Environments: `esp32c6` (firmware) and `native` (host tests for `lib/starmeteo/`).
+- Environments, see `platformio.ini`:
+  - `native`: library tests. No RadioLib here, so `lib/starmeteo/` can't depend on it by accident.
+  - `native_radiolib`: POCSAG cross-check against RadioLib.
+  - `esp32c6`: firmware, to be added in milestone 3 with the settings below.
+- `pio test` runs both host environments. Don't run them as two parallel `pio` commands: they
+  share `.pio/build`, and one may try to clean it under the other.
+- `tools/golden/generate.sh` regenerates `test/test_golden/golden_vectors.h` from CelebWeather's
+  unmodified encoder (downloaded at a pinned commit, checksums verified).
 
 ## ESP32-C6 platform
 
@@ -19,10 +26,6 @@ monitor_speed = 115200
 build_flags =
     -D ARDUINO_USB_MODE=1
     -D ARDUINO_USB_CDC_ON_BOOT=1
-
-[env:native]
-platform = native
-test_framework = unity
 ```
 
 - Checked 2026-12-20: latest is `61.04.00` (Arduino core **4.0**, ESP-IDF 6.1, a new major

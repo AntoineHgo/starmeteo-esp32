@@ -9,8 +9,9 @@ Get the user's approval on a plan before starting each milestone.
 - [x] **1. Research.** Done 2026-12-20. Q3 deferred to milestone 5.
       Read protocol.md and radio.cpp end to end, answer the open questions,
       settle the RadioLib vs. hand-built bitstream question, and write a short plan.
-- [ ] **2. Encoder + host tests.** `lib/starmeteo/`, no Arduino dependencies. Given a timestamp
-      and an Open-Meteo response, it emits the exact byte stream for `0xF`, `0x0` and `0xE`.
+- [x] **2. Encoder + host tests.** Done 2026-12-24. `lib/starmeteo/`, no dependencies. Given a
+      local time and already-parsed hourly values, it emits the exact byte stream for `0xF`,
+      `0x0`, `0x4` and `0xE`. JSON parsing belongs to milestone 6.
 - [ ] **3. Radio layer.** RFM69CW init with the reference register values, plus the FIFO
       feeding loop. See [toolchain.md](toolchain.md).
 - [ ] **4. Bench validation.** Steps 1–3 of [validation.md](validation.md).
@@ -37,3 +38,4 @@ Ask the user, who has the physical devices. Don't guess.
 | 10 | Pin pioarduino `55.03.313` (core 3.3.x, proposed) or `61.04.00` (core 4.0)? | `55.03.313` |
 | 11 | Bench receiver: which ESP32 variant/board? On a classic ESP32, GPIO3 is UART0 RX and DIO0 would fight the USB-UART TX line. | ESP32-C6-DevKitC-1. GPIO3 is not a strapping, USB or flash pin on the C6, so it is fine. |
 | 12 | RF loopback: wire DIO1 + DIO2 for RadioLib direct RX, or keep the current wiring and use packet-mode RX keyed on the POCSAG sync word? | B: packet-mode RX, no rewiring (decided 2026-12-24). |
+| 13 | Does the station expect the high or the low temperature first? | High first for now, as on the original network. Confirm at milestone 5 with clearly different values. |

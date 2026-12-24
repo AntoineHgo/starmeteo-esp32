@@ -27,7 +27,7 @@ Read it in full before writing or changing encoder code. The notes below summari
 |---|---|
 | `0xF` | date/time + department list + listen interval |
 | `0x0` | long forecast: 6 days, temperatures in BCD offset by +40, 5 icons/day, rain probability as a 15-level enum |
-| `0x4` | short forecast (4 days, seen only for dept 75; probably ignore) |
+| `0x4` | short forecast (4 days, no rain, seen only for dept 75). Fallback for our station |
 | `0xE` | detailed vigilance, also used as a wake-up frame |
 
 - **Checksums:** sum the nibbles over the defined span into a `uint8_t` **initialised to 7**,
@@ -79,11 +79,41 @@ better oracle.
   are not used, so each cycle is only the H sequence: `0xE` → `0xF` → `0x0`.
 - It shows 4 days (today + 3).
 
+### Where we differ from CelebWeather
+
+CelebWeather's `src/status.cpp` contains frames recorded from the original network on 11 August
+2023 (`replayFrames`). They disagree with its encoder on two points, and we follow the network:
+
+- **Temperature order: high first**, in all 7 recorded day groups (e.g. 28/18, 26/19). Upstream's
+  code and doc send the low one first. One-line setting: `kTemperatureOrder` in `frames.h`. To be
+  confirmed on the station, status.md Q13.
+- **Evening icon: night set**, in all 7 groups. Upstream uses the day set.
+
+Some recorded time frames have a wrong checksum (e.g. `lK&$5Z`), so don't use them as references.
+
+### Weather data
+
+- Request **plain hourly** values from Open-Meteo: `temperature_2m`,
+  `precipitation_probability`, `weather_code`, **seven days** (`forecast_days=7`),
+  `timezone=Europe/Paris`. The frame needs six full days, and data fetched before midnight for the
+  00:00 transmission starts counting on the next day.
+- Every day has 24 labelled hours. Open-Meteo applies one UTC offset to the whole response, so just
+  before a DST change the days after it are labelled one hour off. Known and accepted.
+- Map a JSON `null` to the `HourlySample` defaults (missing), never to 0.
+- Don't use `temporal_resolution=hourly_6`: its min/max temperatures cover the six hours *before*
+  the timestamp (measured at three locations on 2026-12-24), so today's first slot would hold
+  yesterday evening.
+- Slots are local 00–06, 06–12, 12–18 and 18–24. The icon is the code at 03, 09, 15 and 21 h. The
+  whole-day icon is the highest of the four WMO codes, which is upstream's heuristic and not a
+  strict severity order.
+- A forecast is only encoded on its first day (`StaleForecast` otherwise), so the firmware must
+  hold data starting on the new day before the 00:00 transmission.
+
 ### Frame type for a 4-day station (open, verified at milestone 5)
 
 It is unknown whether a 4-day station accepts `0x0` (6 days) or needs `0x4`. Upstream
-observed `0x4` only for department 75, which suggests the network picked the frame by
-department, not by station model. If so, every station decodes `0x0` and a 4-day one simply
+observed `0x4` only for department 75, and the same recording has a `0x0` for department 51.
+That suggests the network picked the frame by department, not by station model. If so, every station decodes `0x0` and a 4-day one simply
 shows the first 4 days. Plan: the encoder supports both (`0x4` is `0x0` with 4 icon groups
 and no rain block). Bring-up tries `0x0` first, which upstream has proven, and falls back to
 `0x4` only if the forecast never appears after a cold start. The cold-start sequence takes
@@ -96,6 +126,7 @@ about 2 minutes, so each attempt is cheap.
 | `0xF` | 14 | 1 | 172 | 1.15 s |
 | `0xE` (N = 0 or 1) | 4–6 | 1 | 172 | 1.15 s |
 | `0x0` | 86 | 3 (31 data words fill 2 batches exactly; upstream appends an idle batch) | 308 | 2.05 s |
+| `0x4` | 44 | 2 | 240 | 1.6 s |
 
 ## RadioLib POCSAG layer (decided 2026-12-20)
 
@@ -120,5 +151,4 @@ RadioLib still handles the radio driver itself: init, `setFrequency`, `setBitRat
 sync word off, and `setOutputPower(-18)`. For streaming: fixed length 0 (unlimited) is not
 reachable through `fixedPacketLengthMode()`, which caps at 64. Either refill the FIFO through
 DIO1 (`setFifoEmptyAction` + `fifoAdd`), or poll `IRQFLAGS2` over SPI as upstream does. Decide
-in milestone 3. `PagerClient`'s encoder is still useful as a second implementation for the
-step-2 cross-check.
+in milestone 3. `PagerClient` serves as the independent implementation in the step-2 cross-check.
