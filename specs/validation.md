@@ -3,11 +3,15 @@
 The station is a poor oracle: it listens for 4 minutes every 6 hours and reports nothing. Test
 from the inside out and do not skip ahead to step 4.
 
-1. **Host unit tests.** Run `[env:native]` with Unity against the worked examples in
-   protocol.md: the character table, nibble packing, all three checksum variants, and the BCD
-   date edge cases (hours 10–19). No hardware involved.
-2. **POCSAG cross-check.** Encode the same payload with RadioLib `PagerClient` or the
-   `multimon-ng` encoder and diff the bitstreams.
+1. **Host unit tests.** `pio test -e native`. No hardware involved. **Passing since 2026-12-24.**
+   - `test_encoder`: the rules in protocol.md, with expected values worked out by hand.
+   - `test_captured`: re-encodes real network frames.
+   - `test_golden`: byte-for-byte comparison with CelebWeather's own encoder.
+2. **POCSAG cross-check.** `pio test -e native_radiolib`. **Passing since 2026-12-24.** RadioLib's
+   `PagerClient` produces the same bits as ours and decodes ours, for every frame we send and
+   every message length from 1 to 91. Two expected differences: preamble length, and a final idle
+   batch when the message exactly fills the previous one. RadioLib's decoder ignores BCH and
+   parity, so only the encoder comparison and the golden vectors cover those.
 3. **RF loopback (the key step).** Tune the bench receiver (ESP32 + RFM69HW 868) to
    466.206 MHz in continuous/direct mode and decode what the transmitter actually emits. This
    validates carrier frequency, deviation and **bit polarity** independently of the La Crosse
@@ -17,10 +21,12 @@ from the inside out and do not skip ahead to step 4.
      - **A. Direct RX.** Wire DIO1 (DCLK, drives the interrupt) and DIO2 (DATA). RadioLib
        `RF69::directMode()` maps both, and `PagerClient::startReceive()` then decodes POCSAG
        with RadioLib's own decoder, independent of ours. Costs two extra wires.
-     - **B. Packet-mode RX, no rewiring.** Sync word = POCSAG frame sync `0x7CD215D8`, fixed
+     - **B. Packet-mode RX, no rewiring.** Sync word = inverted POCSAG frame sync `0x832DEA27`, fixed
        length 0 (unlimited), FIFO polled over SPI. DIO0 can signal SyncAddress, or IRQFLAGS1
-       can be polled. The radio's own clock recovery gives a binary polarity test: a sync match
-       on `0x7CD215D8` means correct polarity, a match only on `~0x7CD215D8` means inverted.
+       can be polled. The radio's own clock recovery gives a binary polarity test. The receiver
+       outputs the bytes the transmitter's FIFO was given, and those are inverted on purpose, so
+       a match on `0x832DEA27` (`~0x7CD215D8`) means **correct** polarity and a match only on
+       `0x7CD215D8` means the polarity is wrong. The host decoder must invert the dump first.
        RegFei reads the TX/RX frequency offset. The receiver dumps raw bytes over serial, and a
        host-side Python decoder (BCH, parity, 7-bit alpha) checks them independently of the C++
        encoder. RadioLib's `RF69::receive()` caps at 64 bytes, so the FIFO loop is our own
