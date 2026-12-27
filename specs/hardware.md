@@ -5,14 +5,14 @@
 | Item | Notes |
 |---|---|
 | ESP32-C6 dev board | RISC-V, 3.3 V, Wi-Fi 6. Needs Arduino core 3.x, see [toolchain.md](toolchain.md). |
-| RFM69CW, 433 MHz variant | SX1231, PLL covers 424–510 MHz, PA0, -18…+13 dBm. Has a 433 MHz antenna. |
+| RFM69CW, 433 MHz variant | SX1231, PLL covers 424–510 MHz, PA0, -18…+13 dBm. Has a soldered 433 MHz antenna. |
 | La Crosse WD-9520F (2009) | the target station |
 
 ## Bench receiver (for validation)
 
 | Item | Notes |
 |---|---|
-| ESP32-C6-DevKitC-1 + RFM69HW 868 MHz | Same SX1231, so it can receive at 466 MHz. Badly matched, but fine at bench range. Has an 868 MHz antenna. SCK 6, MOSI 7, MISO 2, NSS 10, DIO0 3. RESET, DIO1 and DIO2 are not wired, and the wiring stays as is. It runs another program and is reached over Wi-Fi: **do not overwrite it.** |
+| ESP32-C6-DevKitC-1 + RFM69HW 868 MHz | Same SX1231, so it can receive at 466 MHz. Badly matched, but fine at bench range. Has an 868 MHz antenna. SCK 6, MOSI 7, MISO 2, NSS 10, DIO0 3. RESET, DIO1 and DIO2 are not wired, and the wiring stays as is. It runs another program, in daily use, and is reached over Wi-Fi: **do not overwrite it.** Best left out of this project. |
 
 No SDR is available. An Arduino Uno is on hand but out of scope (no network stack, 2 KB SRAM,
 5 V logic). Ignore it unless the C6 fails.
@@ -45,7 +45,7 @@ Board: **ESP32-C6-DevKitC-1**. The code uses `include/pins.h`, keep both in sync
 | RESET | 13 | 22 | J3-6 | free, not strapping. Active **high** |
 | DIO0 | 9 | 23 | J3-5 | PacketSent (optional) |
 | DIO1 | 11 | 2 | J1-12 | FIFO level/not-empty, only if FIFO refill uses interrupts |
-| ANA | 1 | none | none | none, or a wire of 2 to 3 cm for the first tests. A 433 MHz antenna is close to tuned at 466 MHz, see [regulatory.md](regulatory.md) |
+| ANA | 1 | none | none | soldered 433 MHz antenna. It is close to tuned at 466 MHz, see [regulatory.md](regulatory.md) |
 
 DIO3 (4), DIO2 (10) and DIO5 (12) stay unconnected. Module seen from above, chip side up:
 

@@ -3,7 +3,7 @@
 - PlatformIO in VS Code, C++17, Unity for host tests.
 - Environments, see `platformio.ini`:
   - `native`: library tests. No RadioLib here, so `lib/starmeteo/` can't depend on it by accident.
-  - `native_radiolib`: POCSAG cross-check against RadioLib, and the radio driver tests.
+  - `native_radiolib`: POCSAG cross-check against RadioLib, radio driver, one-shot and sensor session tests.
   - `wiring_check`: checks the radio wiring on the board, never transmits.
   - `esp32c6`: firmware.
 - `pio test` runs both host environments. Don't run them as two parallel `pio` commands: they

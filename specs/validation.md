@@ -14,7 +14,9 @@ from the inside out and do not skip ahead to step 5.
    parity, so only the encoder comparison and the golden vectors cover those.
 3. **Radio driver.** **Passing since 2026-12-24.**
    - `test_pager_radio`, in `native_radiolib`: the driver against a simulated RFM69, with faults.
-   - On the board, firmware `esp32c6`, serial commands `check`, `dry` and `failsafe`. The amplifiers
+   - Sensor packets, amplifiers off (2026-12-27): 9.6 ms as polled every ms, for 9.2 ms calculated,
+     2.00 s apart.
+   - On the board, firmware `esp32c6`, serial commands `check`, `arm dry` and `failsafe`. The amplifiers
      stay off. Frames last 1148.3 ms (172 bytes) and 2055.1 ms (308 bytes), 1.6 to 1.8 ms more than
      calculated.
    - This proves the timing and the FIFO feeding, not the emitted signal.
@@ -44,10 +46,36 @@ from the inside out and do not skip ahead to step 5.
    - At 30 cm the receiver front end gets overloaded. Keep the modules at least 1 m apart, or
      use deliberately bad antennas on both ends.
 5. **Station bring-up.** Agree on the number of attempts and the total airtime beforehand. If they
-   fail, stop and measure the signal instead of sending more. First tests: transmitter antenna removed
-   or replaced by a wire of 2 to 3 cm, station about 1 m away. Follow the cold-start sequence in
-   protocol.md §Temporalité: batteries in the outdoor sensor, then in the station, long-press Set,
-   then force a refresh about 50 s later.
+   fail, stop and measure the signal instead of sending more. First tests: soldered 433 MHz antenna
+   (approved, see regulatory.md), away from windows, station about 1 m away. Use the WD-9520F start-up
+   below, not CelebWeather's: it has no "Raz" setting.
+   - Firmware `esp32c6`: `arm air long 2026-12-27 18:05:20` over serial (local time), then press
+     BOOT, which sends `0xE`, `0xF` and `0x0`. `short` sends `0x4` instead of `0x0`, and `dry` keeps
+     the amplifiers off. `check`, `failsafe` and `disarm` cancel the arming. The
+     first two also stop the simulated sensor, as does any radio error.
+   - The forecast is made up, see `src/firmware/test_forecast.h`. `arm` prints it.
+   - When to press: once the outdoor temperature shows and the single dot has blinked 10 times
+     (CelebWeather `doc/startup.md`).
+   - **WD-9520F start-up**, from the [WD 9520 manual](https://www.manualslib.fr/manual/875767/La-Crosse-Technology-Wd-9520.html)
+     and those of its sister models (WD-9530, 9541, 9542 on lacrossetechnology.fr):
+     - It has no "Raz" setting. To reset it, take the batteries out for at least 3 minutes.
+     - Batteries in the sensor first, then in the station within 2 minutes.
+     - **Touch no key** until the time shows. SET is only for choosing the department afterwards.
+     - 75 is the default department. Others can only be chosen once the station has received data.
+     - The reception symbol blinks while it searches and is steady between two receptions.
+     - After the batteries go in, all segments show briefly, then `0:00`, and `--` for the rest. If
+       this doesn't show within 60 s, batteries out for 3 minutes and start again.
+     - The same area shows the date, the indoor temperature or the seconds, chosen with a key. So the
+       indoor temperature may be hidden without anything being wrong.
+   - **Without the outdoor sensor** the station seems to stay stuck searching for it. `sensor air`
+     makes our board play the sensor for 20 minutes, `sensor dry` does it with the amplifiers off, and
+     `sensor stop` ends it. The screen should show 23.4 °C (868.30 MHz), 12.3 °C (868.26 MHz) or
+     31.6 °C (868.34 MHz). This uses no attempt. Procedure:
+     1. Station batteries out for at least 3 minutes. Station right next to the antenna.
+     2. Start `sensor air` and keep the serial port open: opening it reboots the board.
+     3. Batteries in, touch no key, wait up to 5 minutes for the temperature.
+     4. If it shows, `arm air long`, then BOOT about 10 s after the reception symbol starts blinking.
+     5. If it doesn't, one retry with the board against the station, then stop.
 
 An RTL-SDR (~30 €) would turn step 4 into a direct measurement and expose the crystal offset.
 We don't have one. It is the first thing to get if the station shows nothing.
