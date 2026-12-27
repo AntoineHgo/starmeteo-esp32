@@ -40,7 +40,8 @@ Read it in full before writing or changing encoder code. The notes below summari
 - The station listens for about 4 minutes at 00:00, 06:00, 12:00 and 18:00, plus short windows
   on minutes divisible by 10.
 - Follow protocol.md §Temporalité exactly. A missed window means 6 hours of stale display.
-- Send each frame several times, within the limits in [regulatory.md](regulatory.md).
+- We send `0xE`, `0xF` and `0x0` once each, starting at H + 1 min. Repeats would need a new approval, see
+  [regulatory.md](regulatory.md).
 
 ## Upstream implementation notes (CelebWeather @ 970b845, read 2026-12-20)
 
@@ -108,6 +109,18 @@ Some recorded time frames have a wrong checksum (e.g. `lK&$5Z`), so don't use th
   strict severity order.
 - A forecast is only encoded on its first day (`StaleForecast` otherwise), so the firmware must
   hold data starting on the new day before the 00:00 transmission.
+
+### Storm alerts
+
+From `https://public-api.meteofrance.fr/public/DPVigilance/v1/cartevigilance/encours`, with the key in the
+`apikey` header. Written from the official format description. **Not checked against a real answer yet.**
+
+- `product.periods[].timelaps.domain_ids[]` holds one element per department (`domain_id`), for today and
+  tomorrow. We read them one at a time, because the whole document is too big for comfort.
+- Only `phenomenon_id` 1 (wind) and 3 (thunderstorms) count, at colour 3 (orange) or 4 (red).
+- `timelaps_items[]` gives the times, in UTC. The alert bits are set if a period overlaps the 6 hours after
+  the transmission. An orange warning without usable times counts for 24 hours.
+- Corsica is probably `2A` and `2B` there, which we don't handle: department 20 gets no alert.
 
 ### Frame type for a 4-day station (open, verified at milestone 5)
 

@@ -73,8 +73,9 @@ transmits: it has no transmit code and switches the power amplifiers off.
 **Passed on 2026-12-24** on the transmitter board: chip version 0x24, no SPI errors, RESET, DIO0 and
 DIO1 all good.
 
-The onboard BOOT button (GPIO9) can be read after boot and serve as "Force refresh" for the
-cold-start sequence. The onboard RGB LED (GPIO8) can serve as the status indicator.
+The onboard BOOT button (GPIO9) is read after boot: a short press sends a sequence now, for the cold-start
+sequence, and 5 s open the setup network. The onboard RGB LED (GPIO8) shows the state, see
+[toolchain.md](toolchain.md) §Operational firmware.
 
 ## Power and RF
 

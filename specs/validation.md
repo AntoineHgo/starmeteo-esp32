@@ -1,12 +1,15 @@
 # Validation strategy
 
 The station is a poor oracle: it listens for 4 minutes every 6 hours and reports nothing. Test
-from the inside out and do not skip ahead to step 5.
+from the inside out and do not skip ahead to step 5. Step 6 sends nothing, so it doesn't depend on it.
 
 1. **Host unit tests.** `pio test -e native`. No hardware involved. **Passing since 2026-12-24.**
    - `test_encoder`: the rules in protocol.md, with expected values worked out by hand.
    - `test_captured`: re-encodes real network frames.
    - `test_golden`: byte-for-byte comparison with CelebWeather's own encoder.
+   - `test_relay`: schedule over a whole year with both clock changes, sequences, settings, button.
+   - `test_weather_api`, in `native_weather`: a real Open-Meteo answer, and Météo-France answers written from
+     the official description.
 2. **POCSAG cross-check.** `pio test -e native_radiolib`. **Passing since 2026-12-24.** RadioLib's
    `PagerClient` produces the same bits as ours and decodes ours, for every frame we send and
    every message length from 1 to 91. Two expected differences: preamble length, and a final idle
@@ -16,7 +19,7 @@ from the inside out and do not skip ahead to step 5.
    - `test_pager_radio`, in `native_radiolib`: the driver against a simulated RFM69, with faults.
    - Sensor packets, amplifiers off (2026-12-27): 9.6 ms as polled every ms, for 9.2 ms calculated,
      2.00 s apart.
-   - On the board, firmware `esp32c6`, serial commands `check`, `arm dry` and `failsafe`. The amplifiers
+   - On the board, firmware `station_test`, serial commands `check`, `arm dry` and `failsafe`. The amplifiers
      stay off. Frames last 1148.3 ms (172 bytes) and 2055.1 ms (308 bytes), 1.6 to 1.8 ms more than
      calculated.
    - This proves the timing and the FIFO feeding, not the emitted signal.
@@ -49,11 +52,11 @@ from the inside out and do not skip ahead to step 5.
    fail, stop and measure the signal instead of sending more. First tests: soldered 433 MHz antenna
    (approved, see regulatory.md), away from windows, station about 1 m away. Use the WD-9520F start-up
    below, not CelebWeather's: it has no "Raz" setting.
-   - Firmware `esp32c6`: `arm air long 2026-12-27 18:05:20` over serial (local time), then press
+   - Firmware `station_test`: `arm air long 2026-12-27 18:05:20` over serial (local time), then press
      BOOT, which sends `0xE`, `0xF` and `0x0`. `short` sends `0x4` instead of `0x0`, and `dry` keeps
      the amplifiers off. `check`, `failsafe` and `disarm` cancel the arming. The
      first two also stop the simulated sensor, as does any radio error.
-   - The forecast is made up, see `src/firmware/test_forecast.h`. `arm` prints it.
+   - The forecast is made up, see `src/station_test/test_forecast.h`. `arm` prints it.
    - When to press: once the outdoor temperature shows and the single dot has blinked 10 times
      (CelebWeather `doc/startup.md`).
    - **WD-9520F start-up**, from the [WD 9520 manual](https://www.manualslib.fr/manual/875767/La-Crosse-Technology-Wd-9520.html)
@@ -76,6 +79,20 @@ from the inside out and do not skip ahead to step 5.
      3. Batteries in, touch no key, wait up to 5 minutes for the temperature.
      4. If it shows, `arm air long`, then BOOT about 10 s after the reception symbol starts blinking.
      5. If it doesn't, one retry with the board against the station, then stop.
+6. **Operational firmware.** `esp32c6`, amplifiers off. Tested on the board on 2026-12-27, the failures with
+   a private copy that had extra serial commands:
+   - Setup from a phone, clock, forecast, status page, saving refused outside setup mode.
+   - Sequence during a download: no frame cut short, longest gap between two polls 4.2 ms (limit 313 ms).
+   - Refused: self-signed, expired and wrong-host certificates, HTTP 404, invalid Météo-France key (401 from
+     the real server). Unknown host and silent server: given up after 10 s. The previous forecast stays.
+   - Crash in the middle of a scheduled sequence: not repeated after the restart.
+   - Forecast that arrives 20 s after the planned time: complete sequence at once. No forecast: time only,
+     after 60 s.
+   - Wi-Fi lost, and wrong password then corrected: reconnected by itself, within a minute or so.
+   - Not tested: a real Météo-France answer with a valid key, a chunked answer.
+   - The forecast on the status page matches open-meteo.com, and the LED is off (checked by the user).
+   - 24-hour run: in progress. Expected: 4 complete sequences within 2 s of the planned time, no restart
+     and stable free memory.
 
 An RTL-SDR (~30 €) would turn step 4 into a direct measurement and expose the crystal offset.
 We don't have one. It is the first thing to get if the station shows nothing.
