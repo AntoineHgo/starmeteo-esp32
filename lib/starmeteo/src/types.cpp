@@ -15,6 +15,8 @@ const char* toString(Status status) {
         case Status::IncompleteForecast: return "incomplete forecast";
         case Status::StaleForecast: return "forecast does not start today";
         case Status::BadMessage: return "invalid message";
+        case Status::BadSensorId: return "sensor id out of range";
+        case Status::BadHumidity: return "humidity out of range";
     }
     return "unknown";
 }
