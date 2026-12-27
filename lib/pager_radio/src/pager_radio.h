@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // RFM69 driver for POCSAG frames longer than the radio's 66-byte FIFO. Register values come from
 // CelebWeather's radio.cpp, see specs/toolchain.md. Power and airtime rules: specs/regulatory.md.
+// It can also send the short packets of an outdoor sensor, in the 868 MHz band.
 #pragma once
 
 #include <RadioLib.h>
@@ -15,7 +16,7 @@ enum class RadioStatus : uint8_t {
     ChipNotFound,
     RegisterMismatch,  // a register does not hold the value we wrote
     BadLength,
-    TooSoon,           // less than kMinGapMs since the last frame on air, or since the first begin()
+    TooSoon,           // less than the minimum gap since the last frame on air, or the first begin()
     AirtimeLimit,      // the frame would exceed kMaxAirtimeMs in kAirtimeWindowMs
     Overrun,           // the FIFO was written faster than it drains
     Underrun,          // the FIFO ran dry, or may have, before the end of the frame
@@ -28,6 +29,11 @@ enum class Output : uint8_t {
     DryRun,  // transmit mode with every amplifier off
     OnAir,   // -18 dBm, the lowest level the chip has
 };
+
+// Where to send sensor packets: 868.26, 868.30 or 868.34 MHz. The exact frequency that the station
+// listens to is unknown.
+enum class SensorChannel : uint8_t { Low, Centre, High };
+const char* toString(SensorChannel channel);
 
 struct SendResult {
     RadioStatus status;
@@ -62,6 +68,8 @@ struct AirtimeLog {
     uint32_t checksum;
 };
 
+struct RadioSignal;  // frequency, speed and deviation
+
 class PagerRadio {
 public:
     static constexpr size_t kMaxFrameBytes = 308;
@@ -71,25 +79,39 @@ public:
     static constexpr uint32_t kByteUs = 6667;               // 8 bits at 1200 bps
     static constexpr uint32_t kMaxPollUs = 47 * kByteUs;    // a FIFO above its threshold lasts longer
 
-    PagerRadio(Module* module, AirtimeLog& log) : module_(module), chip_(module), log_(log) {}
+    static constexpr size_t kMaxSensorPacketBytes = 11;
+    // This gap alone keeps the duty cycle under the 1 % allowed around 868 MHz, whatever the length.
+    static constexpr uint32_t kMinSensorGapMs = 1900;
+
+    PagerRadio(Module* module, AirtimeLog& log);
 
     // Resets and configures the radio. Never transmits. The first call also loads the airtime log.
     RadioStatus begin();
+
+    // Whether the radio is ready, and the gap and airtime limits allow a frame on air now. send() checks
+    // it again.
+    RadioStatus checkLimits(size_t frameBytes);
 
     // Sends one complete frame and blocks until it is over. The bytes go out as they are, see
     // buildPocsag(). On return the radio is in standby with its amplifiers off, or the status is
     // CannotStop.
     SendResult send(const std::vector<uint8_t>& frame, Output output);
 
+    // Same for one sensor packet around 868 MHz, see encodeSensorPacket(). It has its own limit, and
+    // changes nothing to those of send(), which sets the pager frequency again by itself.
+    SendResult sendSensorPacket(const std::vector<uint8_t>& packet, SensorChannel channel,
+                                Output output);
+
     // Fills the FIFO once, amplifiers off, and watches whether the radio stops when it runs dry.
     // This is what protects against a crash in the middle of a frame.
     FailsafeResult testFailsafe();
 
+    // Compares the radio with the signal it was last configured for.
     std::vector<RegisterReading> readRegisters();
 
 private:
-    RadioStatus configure();
-    RadioStatus checkLimits(size_t frameBytes);
+    RadioStatus configure(const RadioSignal& signal);
+    void transmit(const std::vector<uint8_t>& frame, Output output, SendResult& result);
     RadioStatus startTransmit(const uint8_t* firstBytes, size_t count, uint8_t paLevel);
     RadioStatus feed(const uint8_t* bytes, size_t count, size_t written, SendResult& result);
     bool stop();
@@ -108,4 +130,6 @@ private:
     AirtimeLog& log_;
     bool logLoaded_ = false;
     uint32_t lastEndMs_ = 0;
+    uint32_t lastSensorEndMs_ = 0;
+    const RadioSignal* signal_;  // what configure() last set
 };
