@@ -91,8 +91,10 @@ from the inside out and do not skip ahead to step 5. Step 6 sends nothing, so it
    - Wi-Fi lost, and wrong password then corrected: reconnected by itself, within a minute or so.
    - Not tested: a real Météo-France answer with a valid key, a chunked answer.
    - The forecast on the status page matches open-meteo.com, and the LED is off (checked by the user).
-   - 24-hour run: in progress. Expected: 4 complete sequences within 2 s of the planned time, no restart
-     and stable free memory.
+   - 24-hour run, from 2026-12-27 22:26 on a wall charger: no restart, 4 complete sequences out of 4, started
+     within 1 s of the planned time (worked out from the time they ended), 24 hourly downloads out of 24, no
+     error. Free memory went from 268 to 266 KB, lowest 211 KB.
+   - Power cut, just before that run: settings kept, clock and forecast back in less than 30 s, nothing sent.
 
 An RTL-SDR (~30 €) would turn step 4 into a direct measurement and expose the crystal offset.
 We don't have one. It is the first thing to get if the station shows nothing.

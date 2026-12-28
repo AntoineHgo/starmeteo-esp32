@@ -34,10 +34,9 @@ Get the user's approval on a plan before starting each milestone.
          went out. Main suspect: the frequency, 868.23 MHz for the TX35 type instead of about 868.30.
       2. 2026-12-27 15:45, TX35 type only, at 868.26, 868.30 and 868.34 MHz, station next to the antenna.
          No temperature after 5 minutes. All packets went out.
-- [ ] **6. Operational firmware, dry runs only.** Written, reviewed and tested on the board on
-      2026-12-27, see [toolchain.md](toolchain.md) §Operational firmware and step 6 of
-      [validation.md](validation.md). Left to do: the 24-hour run (started 2026-12-27 19:18), and a
-      check against a real Météo-France answer, which needs a key.
+- [x] **6. Operational firmware, dry runs only.** Done 2026-12-28, after a 24-hour run, see
+      [toolchain.md](toolchain.md) §Operational firmware and step 6 of [validation.md](validation.md).
+      Still open: a check against a real Météo-France answer, which needs a key.
       Decided 2026-12-27: storm alert only for orange or red *wind* or *thunderstorm* warnings, no MQTT.
 - [ ] **7. Going live.** Needs a successful station test, then a new approval: about 17 s on air a day,
       and the soldered antenna for daily use.
