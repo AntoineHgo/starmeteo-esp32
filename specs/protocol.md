@@ -152,3 +152,32 @@ sync word off, and `setOutputPower(-18)`. For streaming: fixed length 0 (unlimit
 reachable through `fixedPacketLengthMode()`, which caps at 64. Either refill the FIFO through
 DIO1 (`setFifoEmptyAction` + `fifoAdd`), or poll `IRQFLAGS2` over SPI as upstream does. Decide
 in milestone 3. `PagerClient` serves as the independent implementation in the step-2 cross-check.
+
+## Outdoor sensor (868 MHz)
+
+Separate from the forecast. The station looks for it first at start-up, and it is unknown whether it
+listens for the forecast without it. CelebWeather's timing table waits for its temperature.
+
+- Protocol: La Crosse "IT+", one reading every 4 s (sister manuals). Source for the format: rtl_433
+  `src/devices/lacrosse_tx35.c`, which names StarMeteo sensors.
+- There are two types. La Crosse lists the WD9520 as compatible with the
+  [TX35DTH-IT+](https://lacrossetechnology.fr/P-18-A1-WSTX35DTH-IT.html) (868 MHz, sold out), so it
+  expects the TX35 type. The first session sent both in turn.
+  Since then the simulator sends only TX35 packets, at 868.30 MHz every 4 s, and at 868.26 and
+  868.34 MHz every 8 s. Measured on [recordings of real sensors](https://github.com/merbanan/rtl_433_tests/tree/master/tests/lacrosse/tx29-it_tx35dth-it):
+
+  | | TX29 | TX35 |
+  |---|---|---|
+  | Bit rate | 17.241 kbps | 9.579 kbps |
+  | Deviation | 60 kHz (3 packets) | 20 kHz (1 packet) |
+  | Centre, including the recorder's own error | 868.19-868.20 MHz | 868.23 MHz |
+  | Bit 1 | high tone | high tone |
+
+  Other projects receive both at 868.30 MHz, and [one user](https://forum.fhem.de/index.php?topic=38945.0)
+  needed 868.31. The recorder was probably off by 70 to 100 kHz, so trust 868.30 more than the table.
+- Frame: preamble `0xAA`, sync `0x2DD4`, nibble 9, 6-bit id, new-battery bit, unused bit, temperature
+  as 3 BCD digits (tenths, offset +40), weak-battery bit, 7-bit humidity (`0x6A` = none), CRC-8
+  (polynomial `0x31`, initial value 0) over the 4 bytes before it. Example: `92 84 48 6A EC`.
+- Encoder: `lib/starmeteo/src/outdoor_sensor.h`, tested against the recorded packets. The simulator
+  sets the new-battery bit. That it helps pairing is an assumption. It sends 3 preamble bytes, as
+  LaCrosseITPlusReader does, and a spare byte after the checksum.

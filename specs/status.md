@@ -18,6 +18,22 @@ Get the user's approval on a plan before starting each milestone.
 - [x] **4. Bench validation.** RF loopback skipped, decided 2026-12-24. See step 4 of
       [validation.md](validation.md).
 - [ ] **5. Station bring-up** and the cold-start sequence. First frames on air.
+      Attempts used, out of 4 approved (see [regulatory.md](regulatory.md)):
+      1. 2026-12-27 14:34, `0xE` + `0xF` + `0x0`, complete on the radio side. The station showed
+         nothing and kept searching. Not conclusive: its SET menu was used, and the manual says to
+         touch no key while it synchronises. The outdoor sensor is also missing, and the station may
+         not listen without it.
+
+      **On hold until the real outdoor sensor is available** (decided 2026-12-27, it is at another
+      location). Neither of our signals has ever been checked by a receiver, and nothing shows yet
+      that the station's own receivers work, so nothing more goes on air until then. Then, in this order: note its model and frequency, check that the station shows its
+      temperature with our board off, and only then use attempt 2.
+      The simulated sensor (validation.md step 5) stays as a fallback.
+      Sensor sessions used, out of 3 approved:
+      1. 2026-12-27 15:22, both types, station 30 cm away. No temperature within 3 minutes. All packets
+         went out. Main suspect: the frequency, 868.23 MHz for the TX35 type instead of about 868.30.
+      2. 2026-12-27 15:45, TX35 type only, at 868.26, 868.30 and 868.34 MHz, station next to the antenna.
+         No temperature after 5 minutes. All packets went out.
 - [ ] **6. Operational firmware.** Wi-Fi config portal, NTP, Open-Meteo + vigilance fetch, the
       00/06/12/18 cadence, retries, and a status indicator for the last successful
       transmission. Optional: MQTT state for Home Assistant.

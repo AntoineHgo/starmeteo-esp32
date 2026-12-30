@@ -14,4 +14,6 @@ constexpr uint8_t kRadioReset = 22;  // active high
 constexpr uint8_t kRadioDio0 = 23;
 constexpr uint8_t kRadioDio1 = 2;
 
+constexpr uint8_t kBootButton = 9;  // active low, on the board
+
 }  // namespace pins

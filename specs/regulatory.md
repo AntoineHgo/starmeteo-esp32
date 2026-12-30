@@ -37,10 +37,38 @@ H sequence only, about 17 s/day plus a cold start when the station is re-paired.
 - At least 4 s between two frames, and at most 20 s on air in any hour. Failed frames count.
 - These limits hold across crashes and reboots: each frame is logged before it starts, in RTC memory.
   After a reboot, logged frames count for a full hour again, and the first frame waits 4 s. A **power
-  cut** erases the log, so firmware must never send just because it has booted.
+  cut** erases the log, and the RST button probably does too, so firmware must never send just
+  because it has booted.
 - One frame is at most 308 bytes (2.05 s), with a timeout.
 - The radio stops by itself when its FIFO runs dry, at most 0.43 s after a crash. A watchdog also
   reboots the board after 3 s, and the firmware resets the radio first thing at boot.
+
+### Station test (approved 2026-12-27)
+
+- At most **4 sequences on air in total**, 17.5 s, at -18 dBm. More needs a new approval.
+- The transmitter's 433 MHz antenna is soldered and stays in place, approved for these 4 sequences
+  only. Daily use needs its own decision.
+- Each sequence is armed over serial, then sent by pressing BOOT. Arming lasts 10 minutes and allows
+  one sequence (`lib/pager_radio/src/one_shot.h`).
+- The firmware keeps the number of attempts in flash, so it survives reboots, power cuts and normal
+  uploads. Erasing the flash resets it, so also write each attempt down in status.md.
+
+### Simulated outdoor sensor, 868 MHz (approved 2026-12-27)
+
+The station's own sensor is missing, so our board can stand in for it. This band is licence-free:
+868.0-868.6 MHz allows 25 mW ([ANFR table](https://www.anfr.fr/fileadmin/mediatheque/documents/PMR/Table-SRD_FR.pdf))
+and a duty cycle below 1 % ([CEPT text](https://docdb.cept.org/download/2369), not checked in the
+French decision itself). We stay far below both:
+
+- -18 dBm, PA0 only, soldered 433 MHz antenna. No higher level exists in the firmware.
+- One packet every 2 s, 9.2 ms each, about 0.46 % (raised from 0.36 % and approved on 2026-12-27, with
+  the move from 868.20/868.23 MHz to 868.26, 868.30 and 868.34 MHz). The driver requires 1.9 s
+  between packets, also after a reboot, which alone keeps it under 0.6 %.
+- Sessions of 20 minutes at most, and **3 sessions in total**, counted in flash. Started only by the
+  serial command `sensor air`, never at boot (`lib/pager_radio/src/sensor_session.h`).
+- The 466 MHz limits are separate and unchanged. The sensor pauses during a pager sequence.
+
+### Dry runs
 
 A **dry run** enters transmit mode with every amplifier off. It is approved for bench tests. Any
 leakage has not been measured.

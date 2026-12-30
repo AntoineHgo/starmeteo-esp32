@@ -8,6 +8,7 @@
 
 #include "fake_rf69.h"
 #include "frames.h"
+#include "outdoor_sensor.h"
 #include "pager_radio.h"
 #include "pocsag.h"
 
@@ -120,6 +121,7 @@ void test_begin_reports_a_missing_radio() {
         assertStatus(RadioStatus::ChipNotFound, b.radio.begin());
         assertStatus(RadioStatus::NotReady, b.radio.send(counting(10), Output::OnAir).status);
         assertStatus(RadioStatus::NotReady, b.radio.testFailsafe().status);
+        assertStatus(RadioStatus::NotReady, b.radio.checkLimits(10));
         TEST_ASSERT_EQUAL(0, b.chip.transmissions);
     }
 }
@@ -568,6 +570,266 @@ void test_failsafe_report() {
     }
 }
 
+Frame sensorPacket() {
+    Frame packet;
+    TEST_ASSERT_EQUAL(starmeteo::Status::Ok, starmeteo::encodeSensorPacket({26, true, 241, 34}, packet));
+    return packet;
+}
+
+const SensorChannel kSensorChannels[] = {SensorChannel::Low, SensorChannel::Centre,
+                                         SensorChannel::High};
+constexpr uint32_t kSensorPacketUs = 9185;
+
+void test_sensor_packets_go_out_complete() {
+    for (SensorChannel channel : kSensorChannels) {
+        for (Output output : {Output::DryRun, Output::OnAir}) {
+            for (bool autoModesWork : {true, false}) {
+                Bench b;
+                b.chip.autoModesWork = autoModesWork;
+                b.begin();
+                const SendResult result = b.radio.sendSensorPacket(sensorPacket(), channel, output);
+                assertStatus(RadioStatus::Ok, result.status);
+                TEST_ASSERT_EQUAL(1, b.chip.transmissions);
+                TEST_ASSERT_EQUAL(0, b.chip.resets);
+                assertStopped(b.chip);
+                // The next poll may come 1 ms after the end, or one byte.
+                TEST_ASSERT_GREATER_OR_EQUAL(11, b.chip.sent.size());
+                TEST_ASSERT_LESS_OR_EQUAL(12, b.chip.sent.size());
+                TEST_ASSERT_EQUAL_HEX8_ARRAY(sensorPacket().data(), b.chip.sent.data(), 11);
+                TEST_ASSERT_UINT32_WITHIN(1200, kSensorPacketUs + 500, result.durationUs);
+                TEST_ASSERT_LESS_THAN((kSensorPacketUs + 1600) * 1000ULL, b.chip.transmitNs);
+                if (output == Output::DryRun) {
+                    TEST_ASSERT_EQUAL(0, b.chip.poweredNs);
+                } else {
+                    TEST_ASSERT_EQUAL(1, b.chip.powerLevels.size());
+                    TEST_ASSERT_EQUAL_HEX8(0x80, *b.chip.powerLevels.begin());
+                }
+            }
+        }
+    }
+}
+
+void test_sensor_registers() {
+    // Worked out by hand from specs/protocol.md and the datasheet.
+    const std::vector<std::pair<uint8_t, uint8_t>> expected = {
+        {0x02, 0x00}, {0x03, 0x0D}, {0x04, 0x0D}, {0x05, 0x01}, {0x06, 0x48},
+        {0x13, 0x1A}, {0x2E, 0x00}, {0x37, 0x00}, {0x5A, 0x55}, {0x07, 0xD9}};
+    const uint8_t frfMid[] = {0x10, 0x13, 0x15};
+    const uint8_t frfLsb[] = {0xA3, 0x33, 0xC2};
+    for (int i = 0; i < 3; ++i) {
+        Bench b;
+        b.begin();
+        bool checked = false;
+        b.chip.onDelay = [&](FakeRf69& chip) {
+            if (!chip.transmitting()) return;
+            checked = true;
+            TEST_ASSERT_EQUAL_HEX8(frfMid[i], chip.reg(0x08));
+            TEST_ASSERT_EQUAL_HEX8(frfLsb[i], chip.reg(0x09));
+            for (const auto& r : expected) TEST_ASSERT_EQUAL_HEX8(r.second, chip.reg(r.first));
+        };
+        assertStatus(RadioStatus::Ok,
+                     b.radio.sendSensorPacket(sensorPacket(), kSensorChannels[i], Output::OnAir).status);
+        TEST_ASSERT_TRUE(checked);
+        b.chip.onDelay = nullptr;
+        for (const RegisterReading& r : b.radio.readRegisters()) {
+            TEST_ASSERT_EQUAL_HEX8_MESSAGE(r.expected, r.actual, r.name);
+        }
+    }
+}
+
+void test_pager_frames_after_sensor_packets() {
+    Bench b;
+    b.begin();
+    for (SensorChannel channel : kSensorChannels) {
+        assertStatus(RadioStatus::Ok,
+                     b.radio.sendSensorPacket(sensorPacket(), channel, Output::OnAir).status);
+        b.waitMs(4001);
+        b.chip.clearLog();
+        bool checked = false;
+        b.chip.onDelay = [&](FakeRf69& chip) {
+            if (!chip.transmitting()) return;
+            checked = true;
+            const uint8_t expected[] = {0x68, 0x2B, 0x00, 0x4A, 0x74, 0x8D, 0x33};
+            for (uint8_t j = 0; j < 7; ++j) TEST_ASSERT_EQUAL_HEX8(expected[j], chip.reg(0x03 + j));
+        };
+        assertStatus(RadioStatus::Ok, b.radio.send(counting(172), Output::OnAir).status);
+        b.chip.onDelay = nullptr;
+        TEST_ASSERT_TRUE(checked);
+        assertSent(counting(172), b.chip);
+        TEST_ASSERT_EQUAL_HEX8(0x80, *b.chip.powerLevels.begin());
+    }
+    // The failsafe test is about pager frames too.
+    b.radio.sendSensorPacket(sensorPacket(), SensorChannel::Low, Output::DryRun);
+    TEST_ASSERT_UINT32_WITHIN(8000, 63 * 6667, b.radio.testFailsafe().emptyAfterUs);
+}
+
+void test_sensor_gap() {
+    for (uint64_t startMs : {uint64_t{1000}, kMillisWrap - 5000}) {
+        Bench b(startMs);
+        assertStatus(RadioStatus::Ok, b.radio.begin());
+        const auto send = [&](SensorChannel channel) {
+            return b.radio.sendSensorPacket(sensorPacket(), channel, Output::OnAir).status;
+        };
+        // After a boot, and whatever the channel. begin() does not reset the gap.
+        assertStatus(RadioStatus::TooSoon, send(SensorChannel::Low));
+        b.waitMs(1750);
+        assertStatus(RadioStatus::TooSoon, send(SensorChannel::Low));
+        b.waitMs(151);
+        assertStatus(RadioStatus::Ok, send(SensorChannel::Low));
+        assertStatus(RadioStatus::Ok, b.radio.begin());
+        b.waitMs(1750);
+        assertStatus(RadioStatus::TooSoon, send(SensorChannel::Centre));
+        b.waitMs(151);
+        assertStatus(RadioStatus::Ok, send(SensorChannel::Centre));
+        TEST_ASSERT_EQUAL(2, b.chip.transmissions);
+    }
+}
+
+void test_sensor_duty_cycle() {
+    // Asks as often as it can for an hour, and even crashes and reboots after each packet.
+    for (bool reboots : {false, true}) {
+        Bench b;
+        b.begin();
+        const uint64_t startNs = b.chip.nowNs();
+        while (b.chip.nowNs() - startNs < kMsPerHour * 1000000) {
+            PagerRadio radio(&b.module, b.log);
+            if (reboots) {
+                b.chip.restartClock();
+                assertStatus(RadioStatus::Ok, radio.begin());
+            }
+            PagerRadio& used = reboots ? radio : b.radio;
+            while (used.sendSensorPacket(sensorPacket(), SensorChannel::Centre, Output::OnAir).status !=
+                   RadioStatus::Ok) {
+                b.waitMs(1);
+            }
+        }
+        TEST_ASSERT_GREATER_THAN(1000, b.chip.transmissions);
+        TEST_ASSERT_LESS_THAN(kMsPerHour * 1000000 / 166, b.chip.poweredNs);  // 0.6 %
+    }
+}
+
+void test_sensor_and_pager_limits_are_separate() {
+    Bench b;
+    b.begin();
+    assertStatus(RadioStatus::Ok, b.radio.send(counting(308), Output::OnAir).status);
+    TEST_ASSERT_EQUAL(1, b.log.count);
+    const AirtimeLog before = b.log;
+    // Sensor packets may follow a pager frame, but do not make its gap shorter or longer.
+    assertStatus(RadioStatus::Ok,
+                 b.radio.sendSensorPacket(sensorPacket(), SensorChannel::Low, Output::OnAir).status);
+    b.waitMs(2000);
+    assertStatus(RadioStatus::Ok,
+                 b.radio.sendSensorPacket(sensorPacket(), SensorChannel::Centre, Output::OnAir).status);
+    TEST_ASSERT_EQUAL_MEMORY(&before, &b.log, sizeof(before));
+    b.waitMs(1900);
+    assertStatus(RadioStatus::TooSoon, b.radio.send(counting(308), Output::OnAir).status);
+    b.waitMs(100);
+    assertStatus(RadioStatus::Ok, b.radio.send(counting(308), Output::OnAir).status);
+    // The other way round, a pager frame does not give the right to send a sensor packet earlier.
+    b.waitMs(5000);
+    assertStatus(RadioStatus::Ok,
+                 b.radio.sendSensorPacket(sensorPacket(), SensorChannel::Low, Output::OnAir).status);
+    assertStatus(RadioStatus::Ok, b.radio.send(counting(9), Output::OnAir).status);
+    assertStatus(RadioStatus::TooSoon,
+                 b.radio.sendSensorPacket(sensorPacket(), SensorChannel::Low, Output::OnAir).status);
+}
+
+void test_sensor_packets_that_are_refused() {
+    Bench b;
+    assertStatus(RadioStatus::NotReady,
+                 b.radio.sendSensorPacket(sensorPacket(), SensorChannel::Low, Output::OnAir).status);
+    b.begin();
+    for (size_t size : {0, 12, 172}) {
+        assertStatus(RadioStatus::BadLength,
+                     b.radio.sendSensorPacket(counting(size), SensorChannel::Low, Output::OnAir).status);
+    }
+    TEST_ASSERT_EQUAL(0, b.chip.transmissions);
+    // A wrong value in any register, including those that depend on the signal.
+    assertStatus(RadioStatus::Ok,
+                 b.radio.sendSensorPacket(sensorPacket(), SensorChannel::Centre, Output::DryRun).status);
+    for (const RegisterReading& r : b.radio.readRegisters()) {
+        Bench faulty;
+        faulty.begin();
+        faulty.chip.stuckRegisters[r.address] = r.expected ^ 0x01;
+        const bool critical = r.address == 0x01 || r.address == 0x11;
+        assertStatus(
+            critical ? RadioStatus::CannotStop : RadioStatus::RegisterMismatch,
+            faulty.radio.sendSensorPacket(sensorPacket(), SensorChannel::Centre, Output::OnAir).status);
+        TEST_ASSERT_EQUAL_MESSAGE(0, faulty.chip.transmissions, r.name);
+    }
+}
+
+void test_interruption_at_the_end_of_a_sensor_packet() {
+    // Another task may run for a few milliseconds. That is no reason to give up.
+    Bench b;
+    b.begin();
+    int polls = 0;
+    b.chip.onDelay = [&](FakeRf69& chip) {
+        if (++polls == 8) chip.advanceUs(4000);
+    };
+    assertStatus(RadioStatus::Ok,
+                 b.radio.sendSensorPacket(sensorPacket(), SensorChannel::Centre, Output::OnAir).status);
+    TEST_ASSERT_LESS_THAN(11000000ULL, b.chip.poweredNs);
+}
+
+void test_faults_during_a_sensor_packet() {
+    for (SensorChannel channel : kSensorChannels) {
+        const auto sendWith = [&](Bench& b, std::function<void(FakeRf69&)> fault) {
+            b.begin();
+            bool done = false;
+            b.chip.onDelay = [=](FakeRf69& chip) mutable {
+                if (done || !chip.transmitting()) return;
+                done = true;
+                fault(chip);
+            };
+            const RadioStatus status =
+                b.radio.sendSensorPacket(sensorPacket(), channel, Output::OnAir).status;
+            b.chip.onDelay = nullptr;
+            return status;
+        };
+        Bench overrun;
+        assertStatus(RadioStatus::Overrun,
+                     sendWith(overrun, [](FakeRf69& chip) { chip.overfillFifo(); }));
+        assertStopped(overrun.chip);
+
+        // A failed packet counts for the gap too.
+        assertStatus(RadioStatus::TooSoon,
+                     overrun.radio.sendSensorPacket(sensorPacket(), channel, Output::OnAir).status);
+
+        Bench early;
+        assertStatus(RadioStatus::Underrun,
+                     sendWith(early, [](FakeRf69& chip) { chip.setFifo(0); }));
+        assertStopped(early.chip);
+
+        Bench hung;
+        assertStatus(RadioStatus::Timeout, sendWith(hung, [](FakeRf69& chip) {
+                         chip.advanceUs(3000000);
+                         TEST_ASSERT_LESS_THAN(11000000ULL, chip.poweredNs);
+                     }));
+        assertStopped(hung.chip);
+
+        Bench endless;
+        endless.begin();
+        endless.chip.stuckRegisters[0x28] = 0x40;
+        endless.chip.autoModesWork = false;
+        assertStatus(RadioStatus::Timeout,
+                     endless.radio.sendSensorPacket(sensorPacket(), channel, Output::OnAir).status);
+        assertStopped(endless.chip);
+        TEST_ASSERT_LESS_THAN(20000000ULL, endless.chip.poweredNs);
+
+        Bench dead;
+        assertStatus(RadioStatus::CannotStop,
+                     sendWith(dead, [](FakeRf69& chip) { chip.deadSpiValue = 0; }));
+        TEST_ASSERT_FALSE(dead.chip.transmitting());
+        dead.chip.deadSpiValue = -1;
+        dead.waitMs(10000);
+        // Tells the firmware not to use up an attempt.
+        assertStatus(RadioStatus::NotReady, dead.radio.checkLimits(172));
+        assertStatus(RadioStatus::NotReady,
+                     dead.radio.sendSensorPacket(sensorPacket(), channel, Output::OnAir).status);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -602,5 +864,14 @@ int main() {
     RUN_TEST(test_spi_failure_while_sending);
     RUN_TEST(test_radio_that_ignores_standby_is_reset);
     RUN_TEST(test_failsafe_report);
+    RUN_TEST(test_sensor_packets_go_out_complete);
+    RUN_TEST(test_sensor_registers);
+    RUN_TEST(test_pager_frames_after_sensor_packets);
+    RUN_TEST(test_sensor_gap);
+    RUN_TEST(test_sensor_duty_cycle);
+    RUN_TEST(test_sensor_and_pager_limits_are_separate);
+    RUN_TEST(test_sensor_packets_that_are_refused);
+    RUN_TEST(test_interruption_at_the_end_of_a_sensor_packet);
+    RUN_TEST(test_faults_during_a_sensor_packet);
     return UNITY_END();
 }

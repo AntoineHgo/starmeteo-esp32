@@ -18,6 +18,8 @@ enum class Status : uint8_t {
     IncompleteForecast,
     StaleForecast,  // the forecast does not start on the day being sent
     BadMessage,
+    BadSensorId,
+    BadHumidity,
 };
 
 const char* toString(Status status);
