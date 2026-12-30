@@ -5,8 +5,10 @@
   - `native`: library tests. No RadioLib here, so `lib/starmeteo/` can't depend on it by accident.
   - `native_radiolib`: POCSAG cross-check against RadioLib, radio driver, one-shot and sensor session tests.
   - `wiring_check`: checks the radio wiring on the board, never transmits.
-  - `esp32c6`: firmware.
-- `pio test` runs both host environments. Don't run them as two parallel `pio` commands: they
+  - `native_weather`: Open-Meteo and Météo-France parsers, with ArduinoJson.
+  - `esp32c6`: operational firmware. Dry runs only for now.
+  - `station_test`: manual tests on the station (validation.md step 5). **Can transmit on air.**
+- `pio test` runs the three host environments. Don't run them as two parallel `pio` commands: they
   share `.pio/build`, and one may try to clean it under the other.
 - `tools/golden/generate.sh` regenerates `test/test_golden/golden_vectors.h` from CelebWeather's
   unmodified encoder (downloaded at a pinned commit, checksums verified).
@@ -30,9 +32,42 @@ See the `[board]` section of `platformio.ini`.
   can hold the board in reset. `pio device monitor` is not meant to, but if the output stays empty,
   try `--dtr 0 --rts 0`.
 - RadioLib: pin `jgromes/RadioLib@8.0.0` (latest, 2026-11-07).
+- ArduinoJson: pin `bblanchon/ArduinoJson@7.4.3`. Wi-Fi, web server and HTTPS come with the core.
+- **Partitions:** `min_spiffs.csv`, 1.9 MB for the program instead of 1.25 MB. NVS is at the same place as
+  in `default.csv`, so settings and test counts survive a switch between the two.
+- **Don't raise `CORE_DEBUG_LEVEL`** in `esp32c6`: the web server would print the Wi-Fi password and the
+  Météo-France key.
 - `pio` lives at `~/.platformio/penv/bin/pio` and is not on `PATH`.
 - Core 3.x breaks compatibility with 2.x. Snippets ported from 2.x code may need Espressif's
   2.x→3.0 migration guide.
+
+## Operational firmware
+
+| Where | What |
+|---|---|
+| `lib/relay/` | When to transmit and download, frames of a sequence, checks on the settings. No dependencies |
+| `lib/weather_api/` | Parses the Open-Meteo and Météo-France answers |
+| `src/firmware/` | Wi-Fi, web pages, downloads, flash, LED, radio loop |
+
+- **Two tasks.** The Arduino loop owns the radio, the schedule, the button and the LED, under a 3 s
+  watchdog, and never waits for the network. The `network` task does everything else. They only share
+  `State`. If the network task is silent for 10 minutes, the board restarts.
+- **Schedule:** 00:01, 06:01, 12:01 and 18:01 local time, up to 90 s late. The planned time is saved in
+  flash *before* sending, so a crash can't repeat it. A failed sequence is not repeated.
+- **Forecast:** older than 24 h or missing, only `0xE` and `0xF` are sent. If it is missing or too old
+  at the planned time, the transmission waits for it for up to 60 s.
+- **Downloads:** one per hour and per source, at a minute chosen at random (10 to 49), never from 3 minutes
+  before to 2 minutes after a transmission, except for the first one. After a failure: 1, 5, then every
+  15 minutes. A bad answer never replaces good data. Certificates are checked against the core's
+  bundle. HTTP/1.0, so that answers are not chunked, and a chunked one is refused.
+- **Setup:** network `StarMeteo`, 10 minutes, at first start or with BOOT held for 5 s. Its password is random,
+  kept in flash and printed only on the serial console. Settings can't be changed outside this mode.
+- **Secrets:** the Wi-Fi password and the key are in NVS, not encrypted, and never shown on a page or in the log.
+- **LED:** blue = setup needed or open, red = radio error, orange = no Wi-Fi or data older than 3 h, off =
+  all is well.
+- **Serial commands:** `status`, `send` (dry run), `download`, `setup`.
+- Known limits: the web server has no limit on request size or duration, so a device on the local
+  network could make the board restart.
 
 ## Radio library
 

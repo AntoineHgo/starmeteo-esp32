@@ -68,6 +68,12 @@ French decision itself). We stay far below both:
   serial command `sensor air`, never at boot (`lib/pager_radio/src/sensor_session.h`).
 - The 466 MHz limits are separate and unchanged. The sensor pauses during a pager sequence.
 
+### Operational firmware
+
+`src/firmware/` only ever uses `Output::DryRun`. `OnAir` must not appear there until daily use is
+approved. Without a repeat after a failure, it can't exceed the H budget above, apart from the sequences
+started by hand with BOOT, which the hourly limit covers.
+
 ### Dry runs
 
 A **dry run** enters transmit mode with every amplifier off. It is approved for bench tests. Any
